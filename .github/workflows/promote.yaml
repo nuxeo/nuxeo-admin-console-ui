@@ -247,8 +247,6 @@ jobs:
           npm version ${{ env.VERSION }} --no-git-tag-version
           popd
           find . -type f -not -path "./node_modules/*" -regex ".*\.\(yaml\|sample\|json\|xml\)" -exec sed -i 's/'"$OLD_VERSION"'/'"$VERSION"'/g' {} \;
-          # Update to 2023.0  instead of 2025.0 parent version
-          sed -i -e '/<parent>/,/<\/parent>/ s/<version>.*<\/version>/<version>2023.0<\/version>/g' pom.xml
 
       - name: Perform git release of Nuxeo Admin Console UI ${{ env.VERSION }}
         run: |
