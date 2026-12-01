@@ -1,0 +1,185 @@
+name: Alpha
+
+# Manually started test build of the LTS 2027 Admin Console package (27.x), published to Connect PRE-PROD only.
+#
+# - Version: 27.<minor>.<patch>-alpha.N. Minor and patch come from the branch's base version
+#   (package.json 23.2.2-SNAPSHOT gives 27.2.2-alpha.N); N follows the existing 27.<minor>.<patch>-alpha.* tags.
+#   Connect gets the zero-padded version (27.2.2-alpha.000), like the release candidates.
+# - Tag: 27.<minor>.<patch>-alpha.N, without the "v" prefix, so it never matches the v23* / v25* patterns of the
+#   release candidate, beta and promote workflows. No beta secret is read or written.
+# - Built with the LTS 2027 settings below: nuxeo-parent 2027, Java 25, target platform [2027,).
+# - Uploads to Connect PRE-PROD only, never to prod.
+#
+# GitHub only offers a workflow_dispatch workflow once the file is on the default branch (main). Start it on dev:
+# Actions tab, or `gh workflow run alpha.yaml --ref dev`.
+on:
+  workflow_dispatch:
+
+permissions:
+  # Required to checkout code and push the alpha tag
+  contents: write
+
+concurrency:
+  # Two runs at the same time would compute the same alpha number.
+  group: alpha-27
+  cancel-in-progress: false
+
+env:
+  LINE: '27'
+  TARGET_PLATFORM: '[2027,)'
+  # TEMP-2027-PLATFORM: latest stable LTS 2027 platform build, not the final one. Move to the final version once the
+  # platform publishes it.
+  PLATFORM_VERSION: '2027.0.237'
+  JAVA_VERSION: '25'
+
+jobs:
+  build-v27-alpha:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - run: git config user.name "nuxeo-webui-jx-bot" && git config user.email "webui@hyland.com"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Same as the 23.x / 25.x jobs in dev.yaml and main.yaml. The npm install below runs with it before Maven.
+          node-version: '20'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: 'Update settings.xml with server configuration'
+        run: |
+          mkdir -p ~/.m2
+          echo '<settings>
+              <servers>
+                <server>
+                  <id>maven-internal</id>
+                  <username>${{ secrets.PACKAGES_AUTH_USER }}</username>
+                  <password>${{ secrets.PACKAGES_AUTH_TOKEN }}</password>
+                </server>
+              </servers>
+              </settings>' > ~/.m2/settings.xml
+
+      - name: Compute alpha version
+        run: |
+          git fetch origin --tags --force
+          PACKAGE_VERSION=$(node -p "require('./nuxeo-admin-console-web/angular-app/package.json').version")
+          BASE_VERSION=${PACKAGE_VERSION%-SNAPSHOT}
+          if [[ ! "$BASE_VERSION" =~ ^23\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Unexpected base version '$PACKAGE_VERSION', expected 23.<minor>.<patch>-SNAPSHOT"
+            exit 1
+          fi
+          LINE_VERSION="${LINE}.${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+
+          LAST_TAG=$(git tag --list "${LINE_VERSION}-alpha.*" | sort -V | tail -n 1)
+          if [[ -z "$LAST_TAG" ]]; then
+            NUMBER=0
+          else
+            NUMBER=$(( ${LAST_TAG##*.} + 1 ))
+          fi
+          VERSION="${LINE_VERSION}-alpha.${NUMBER}"
+          PADDED_VERSION="${LINE_VERSION}-alpha.$(printf '%03d' "$NUMBER")"
+
+          if [[ ! "$VERSION" =~ ^27\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
+            echo "::error::Computed version '$VERSION' is not a 27.x alpha version"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/${VERSION}" > /dev/null; then
+            echo "::error::Tag ${VERSION} already exists"
+            exit 1
+          fi
+
+          echo "Base version: $PACKAGE_VERSION, last alpha tag: ${LAST_TAG:-none}, new version: $VERSION ($PADDED_VERSION)"
+          {
+            echo "PACKAGE_VERSION=$PACKAGE_VERSION"
+            echo "VERSION=$VERSION"
+            echo "PADDED_VERSION=$PADDED_VERSION"
+          } >> "$GITHUB_ENV"
+
+      - name: Update versions to ${{ env.VERSION }}
+        run: |
+          # Package version: replace the exact base version (POMs and package.xml), nothing else.
+          OLD_VERSION_RE=${PACKAGE_VERSION//./\\.}
+          find . -type f -name '*.xml' -not -path '*/node_modules/*' -exec sed -i "s/${OLD_VERSION_RE}/${PADDED_VERSION}/g" {} +
+          # shellcheck disable=SC2016 # ${project.version} is the literal Maven expression to replace
+          sed -i -e 's/\${project.version}/'"$PADDED_VERSION"'/g' nuxeo-admin-console-package/pom.xml
+
+          # LTS 2027 platform: only the <parent> block of the root POM (nuxeo-parent).
+          sed -i -e '/<parent>/,/<\/parent>/ s|<version>.*</version>|<version>'"$PLATFORM_VERSION"'</version>|' pom.xml
+          if ! sed -n '/<parent>/,/<\/parent>/p' pom.xml | grep -q "<version>${PLATFORM_VERSION}</version>"; then
+            echo "::error::Could not set nuxeo-parent to ${PLATFORM_VERSION}"
+            exit 1
+          fi
+
+          pushd nuxeo-admin-console-web/angular-app
+          npm version "$VERSION" --no-git-tag-version
+          popd
+          git diff --stat
+
+      # As in the 23.x / 25.x jobs: install the dependencies before Maven. The npm bundled with the Node version
+      # the Maven build downloads (frontend-maven-plugin) fails on a fresh install of this project
+      # ("Cannot read properties of null (reading 'edgesOut')"); it works on top of this install.
+      - name: Install Dependencies
+        working-directory: nuxeo-admin-console-web/angular-app
+        run: npm install
+
+      - name: Cache Maven repository
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-m2-alpha-${{ env.PLATFORM_VERSION }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-m2-alpha-${{ env.PLATFORM_VERSION }}-
+
+      - name: Build package
+        run: mvn -B -ntp package -Dnuxeoadmin.target.platform="$TARGET_PLATFORM"
+
+      - name: Verify package
+        run: |
+          bash .github/scripts/verify-package.sh \
+            "nuxeo-admin-console-package/target/nuxeo-admin-console-${PADDED_VERSION}.zip" \
+            "$PADDED_VERSION" "$TARGET_PLATFORM"
+
+      - name: Archive Package
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-v27-alpha
+          path: |
+            nuxeo-admin-console-package/target/nuxeo-admin-console-*.zip
+
+      - name: Tag ${{ env.VERSION }}
+        run: |
+          git add nuxeo-admin-console-web/angular-app/package-lock.json
+          git commit -a -m "Release ${VERSION}"
+          git tag -a "${VERSION}" -m "Release ${VERSION}"
+          git push origin "refs/tags/${VERSION}"
+
+      - name: Publish on Pre-Prod Marketplace
+        working-directory: nuxeo-admin-console-package/target
+        env:
+          CONNECT_PREPROD_AUTH: ${{ secrets.CONNECT_PREPROD_AUTH }}
+        run: |
+          # Pre-prod only: this workflow must never upload to the production Connect.
+          PACKAGE="nuxeo-admin-console-${PADDED_VERSION}.zip"
+          echo "Publishing package: $PACKAGE"
+          STATUS_CODE=$(curl --silent --output publish-req.output -w "%{http_code}" -u "$CONNECT_PREPROD_AUTH" -F "package=@${PACKAGE}" "https://nos-preprod-connect.nuxeocloud.com/nuxeo/site/marketplace/upload?batch=true")
+          cat publish-req.output
+          if [[ "$STATUS_CODE" != "200" ]]; then
+            echo "::error::Failed to publish package: $PACKAGE (HTTP $STATUS_CODE)"
+            exit 1
+          fi
+          echo "Successfully published package: $PACKAGE"
+
+      - name: Summary
+        run: |
+          {
+            echo "## Admin Console LTS 2027 alpha ${VERSION}"
+            echo "- Connect pre-prod package: \`nuxeo-admin-console-${PADDED_VERSION}\`"
+            echo "- Git tag: \`${VERSION}\`"
+            echo "- Target platform: \`${TARGET_PLATFORM}\`, built with nuxeo-parent \`${PLATFORM_VERSION}\` and Java ${JAVA_VERSION}"
+          } >> "$GITHUB_STEP_SUMMARY"
