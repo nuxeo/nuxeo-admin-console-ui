@@ -91,6 +91,7 @@ jobs:
           echo "PADDED_VERSION=$PADDED_VERSION" >> $GITHUB_ENV
           find . -type f -not -path "./node_modules/*" -regex ".*\.\(xml\)" -exec sed -i 's/'"${{env.PACKAGE_VERSION}}"'/'"$PADDED_VERSION"'/g' {} \;
           sed -i -e 's/\${project.version}/'"$PADDED_VERSION"'/g' nuxeo-admin-console-package/pom.xml
+          bash .github/scripts/set-target-platform.sh '[2023,)'
           pushd nuxeo-admin-console-web/angular-app
           npm version ${{env.VERSION}} --no-git-tag-version
           popd
@@ -127,7 +128,7 @@ jobs:
           step: restore
 
       - name: Build Angular Project
-        run: mvn package -Dnuxeoadmin.target.platform='[2023,)'
+        run: mvn package
 
       - name: Save Maven cache
         uses: skjolber/maven-cache-github-action@v1
@@ -237,6 +238,7 @@ jobs:
           # For XML files:
           # Replace SNAPSHOT versions with padded RC version
           find . -type f -not -path "./node_modules/*" -regex ".*\.\(xml\)" -exec sed -i "s/$V23_SNAPSHOT/$PADDED_VERSION/g" {} \;
+          bash .github/scripts/set-target-platform.sh '[2025,)'
 
       - name: 'Update settings.xml with server configuration'
         run: |
@@ -281,7 +283,7 @@ jobs:
           step: restore
 
       - name: Build Angular Project
-        run: mvn package -Dnuxeoadmin.target.platform='[2025,)'
+        run: mvn package
 
       - name: Save Maven cache
         uses: skjolber/maven-cache-github-action@v1

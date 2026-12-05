@@ -115,6 +115,8 @@ jobs:
             echo "::error::Could not set nuxeo-parent to ${PLATFORM_VERSION}"
             exit 1
           fi
+          # Target platform in the package POM, so the alpha tag holds [2027,) and rebuilds the same package.
+          bash .github/scripts/set-target-platform.sh "$TARGET_PLATFORM"
 
           pushd nuxeo-admin-console-web/angular-app
           npm version "$VERSION" --no-git-tag-version
@@ -137,7 +139,7 @@ jobs:
             ${{ runner.os }}-m2-alpha-${{ env.PLATFORM_VERSION }}-
 
       - name: Build package
-        run: mvn -B -ntp package -Dnuxeoadmin.target.platform="$TARGET_PLATFORM"
+        run: mvn -B -ntp package
 
       - name: Verify package
         run: |
