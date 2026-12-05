@@ -12,6 +12,10 @@
   <name>Nuxeo admin console package - Admin console package</name>
   <properties>
     <nuxeoadmin.package.version>${project.version}</nuxeoadmin.package.version>
+    <!-- Platform versions the package installs on (package.xml target-platform): 23.x [2023,), 25.x [2025,),
+         27.x [2027,). Release jobs write their line's range here (.github/scripts/set-target-platform.sh) before
+         building and tagging, so a release tag rebuilds the same package. The dev branch keeps the 23.x range. -->
+    <nuxeoadmin.target.platform>[2023,)</nuxeoadmin.target.platform>
   </properties>
 
   <dependencies>
