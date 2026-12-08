@@ -1,6 +1,6 @@
 {
   "name": "nuxeo-admin-console-ui",
-  "version": "23.2.2-SNAPSHOT",
+  "version": "27.2.2-alpha.0",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",

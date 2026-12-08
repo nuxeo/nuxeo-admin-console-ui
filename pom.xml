@@ -4,12 +4,12 @@
   <parent>
     <groupId>org.nuxeo</groupId>
     <artifactId>nuxeo-parent</artifactId>
-    <version>2023.0</version>
+    <version>2027.0.237</version>
   </parent>
 
   <groupId>org.nuxeo.admin.console</groupId>
   <artifactId>nuxeoadmin</artifactId>
-  <version>23.2.2-SNAPSHOT</version>
+  <version>27.2.2-alpha.000</version>
   <name>Admin Console UI</name>
   <description>Nuxeo Admin console UI is a standard base web application for Nuxeo admin users.</description>
   <packaging>pom</packaging>
