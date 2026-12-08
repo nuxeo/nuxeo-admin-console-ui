@@ -95,7 +95,8 @@ jobs:
           # Update XML files with padded version
           find . -type f -not -path "./node_modules/*" -regex ".*\.\(xml\)" -exec sed -i 's/'"${{env.PACKAGE_VERSION}}"'/'"$PADDED_VERSION"'/g' {} \;
           sed -i -e 's/\${project.version}/'"$PADDED_VERSION"'/g' nuxeo-admin-console-package/pom.xml
-          
+          bash .github/scripts/set-target-platform.sh '[2023,)'
+
           # Update package.json version
           pushd nuxeo-admin-console-web/angular-app
           npm version ${{env.VERSION}} --no-git-tag-version
@@ -139,6 +140,13 @@ jobs:
         uses: skjolber/maven-cache-github-action@v1
         with:
           step: save
+
+      - name: Verify Package Version
+        run: |
+          echo "Verifying package version and target platform for v23..."
+          bash .github/scripts/verify-package.sh \
+            "nuxeo-admin-console-package/target/nuxeo-admin-console-${{env.PADDED_VERSION}}.zip" \
+            "${{env.PADDED_VERSION}}" '[2023,)'
 
       - name: Archive Package
         uses: actions/upload-artifact@v4
@@ -242,12 +250,10 @@ jobs:
           # For XML files, replace package version with padded version
           find . -type f -not -path "./node_modules/*" -regex ".*\.\(xml\)" -exec sed -i 's/'"${{env.PACKAGE_VERSION}}"'/'"${{env.PADDED_VERSION}}"'/g' {} \;
           
-          # Replace all '23' with '25' in XML files
-          find . -type f -not -path "./node_modules/*" -regex ".*\.\(xml\)" -exec sed -i 's/23/25/g' {} \;
-          
-          # Fix parent version back to 2023.0
-          sed -i -e '/<parent>/,/<\/parent>/ s/<version>.*<\/version>/<version>2023.0<\/version>/g' pom.xml
-          
+          # The 25.x target platform ([2025,)) is written to the package POM, so the tag holds it, instead of
+          # rewriting '23' in the XML files; the parent stays nuxeo-parent 2023.0.
+          bash .github/scripts/set-target-platform.sh '[2025,)'
+
           # Update pom.xml project version
           sed -i -e 's/\${project.version}/'"${{env.PADDED_VERSION}}"'/g' nuxeo-admin-console-package/pom.xml
          
@@ -283,6 +289,13 @@ jobs:
         uses: skjolber/maven-cache-github-action@v1
         with:
           step: save
+
+      - name: Verify Package Version
+        run: |
+          echo "Verifying package version and target platform for v25..."
+          bash .github/scripts/verify-package.sh \
+            "nuxeo-admin-console-package/target/nuxeo-admin-console-${{env.PADDED_VERSION}}.zip" \
+            "${{env.PADDED_VERSION}}" '[2025,)'
 
       - name: Archive Package
         uses: actions/upload-artifact@v4
